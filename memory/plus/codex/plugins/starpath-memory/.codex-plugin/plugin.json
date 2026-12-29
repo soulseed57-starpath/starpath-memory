@@ -1,0 +1,14 @@
+{
+  "name": "starpath-memory",
+  "version": "1.0.0",
+  "description": "星途·永续记忆插件，为 OpenAI Codex 提供项目长期记忆、知识库索引和历史问答检索。",
+  "keywords": ["codex", "openai-codex", "codex-plugin", "Codex memory plugin", "Codex 插件", "Codex 记忆插件", "starpath-memory", "persistent-memory", "agents.md", "mcp", "知识库索引"],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "星途·永续记忆插件",
+    "shortDescription": "星途·永续记忆插件 · 项目简报、完整问答与关联检索",
+    "composerIcon": "./assets/icon.png",
+    "logo": "./assets/icon.png",
+    "brandColor": "#315AFF"
+  }
+}
