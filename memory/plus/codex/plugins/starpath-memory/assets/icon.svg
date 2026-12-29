@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+<title>星途·永续记忆插件</title>
+<defs>
+ <radialGradient id="sky" cx=".59" cy=".6" r=".7"><stop stop-color="#316cf0"/><stop offset=".44" stop-color="#173c9b"/><stop offset="1" stop-color="#080e36"/></radialGradient>
+ <radialGradient id="glow"><stop stop-color="#ffdc90" stop-opacity=".85"/><stop offset=".3" stop-color="#ffbd80" stop-opacity=".24"/><stop offset="1" stop-color="#ffbd80" stop-opacity="0"/></radialGradient>
+ <linearGradient id="left" x2=".86" y2=".3"><stop stop-color="#9dffff"/><stop offset="1" stop-color="#3b86ff"/></linearGradient>
+ <linearGradient id="right" x1=".96" y1="0" x2="0" y2=".6"><stop stop-color="#d4faff"/><stop offset="1" stop-color="#8399ff"/></linearGradient>
+ <linearGradient id="road" x2="0" y2="1"><stop stop-color="#ffcf7a"/><stop offset=".38" stop-color="#fff6c9"/><stop offset=".9" stop-color="#fff"/><stop offset="1" stop-color="#b3edff"/></linearGradient>
+ <path id="spark" d="M0-75C8-18 14-10 64 0C14 10 8 18 0 75C-8 18-14 10-64 0C-14-10-8-18 0-75Z"/>
+</defs>
+<rect width="512" height="512" rx="116" fill="url(#sky)"/>
+
+
+<circle cx="308" cy="129" r="127" fill="url(#glow)"/>
+<g fill="#9ceaff"><circle cx="107" cy="182" r="6"/><circle cx="220" cy="77" r="4"/><circle cx="407" cy="105" r="4"/><use href="#spark" transform="translate(164 126) scale(.32)"/><use href="#spark" transform="translate(429 170) scale(.24)"/></g>
+<use href="#spark" fill="#ffdf88" transform="translate(308 129)"/>
+<use href="#spark" fill="#fffee6" transform="translate(308 129) scale(.69)"/>
+
+<path fill="#5487f5" d="M48 301Q155 289 256 364Q357 289 464 301V409Q356 396 266 451Q256 458 246 451Q156 396 48 409Z"/>
+<path fill="#152f78" d="M60 273Q173 277 256 349Q339 277 452 273V392Q349 390 256 441Q163 390 60 392Z"/>
+<path fill="#8dc5fc" d="M64 268Q174 271 256 347Q338 271 448 268V381Q350 376 256 435Q162 376 64 381Z"/>
+<path fill="#284d9a" d="M71 260Q181 260 256 339Q331 260 441 260V374Q350 368 256 432Q162 368 71 374Z"/>
+<path fill="#ffcb68" d="M374 261V215Q374 208 381 207L405 204Q411 204 411 211V252Z"/>
+<path fill="#c3edff" d="M76 236Q167 228 256 307V429Q166 357 76 364Z"/>
+<path fill="#f1f5ff" d="M436 236Q345 228 256 307V429Q346 357 436 364Z"/>
+<path fill="#6296ed" opacity=".45" d="M228 286L256 307L283 287L256 429L234 412Z"/>
+<g stroke="#2360bc" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" fill="none">
+ <path d="M100 267l8 9 16-18M140 272q15 3 29 11"/>
+ <path d="M100 299l8 9 16-18M140 304q8-4 14 2t11 3l14 7"/>
+ <path d="M100 331l8 9 16-18M140 336q12 1 23 7"/>
+ <path d="M353 281q8-14 14-9t11-3l29-7"/>
+ <path d="M317 324q21-19 30-16t17-4l11-6 33-5"/>
+ <path d="M315 355l20-11 16-4 10-8 18-2"/>
+ 
+</g>
+<path fill="url(#road)" stroke="#ffc457" stroke-width="3" stroke-linejoin="round" d="M256 429C97 275 366 306 264 259C196 228 241 196 299 178C245 209 237 222 292 239C435 281 218 304 256 429Z"/>
+</svg>
+
+
+
