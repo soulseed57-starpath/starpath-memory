@@ -1,0 +1,8 @@
+{
+  "name":"dsh-starpath-memory",
+  "version":"1.0.0",
+  "description":"星途·永续记忆插件，为 DeepSeek Harness（DSH）提供项目长期记忆、知识库索引和历史问答检索。",
+  "keywords":["deepseek","deepseek-harness","deepseek-harness-plugin","DeepSeek Harness plugin","DeepSeek Harness 插件","dsh","dsh-plugin","DSH 插件","DSH 记忆插件","starpath-memory","memory","persistent-memory","agents.md","mcp","知识库索引"],
+  "icon":"icon.svg",
+  "dsh":{"bundle":{"patch":"./cordis.patch.yml"}}
+}
