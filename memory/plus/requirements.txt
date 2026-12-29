@@ -1,0 +1,5 @@
+mcp==2.3.0
+pywin32==312
+cryptography==51.0.1
+jieba==0.42.1
+packaging==26.4

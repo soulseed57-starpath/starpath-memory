@@ -1,0 +1,120 @@
+<!doctype html><!-- persistent-memory:panel -->
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' file:; base-uri 'none'; form-action 'none'">
+<title>星途·永续记忆插件 · 项目面板</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6fb;color:#193153;font:15px/1.75 "Microsoft YaHei",sans-serif}
+main{width:min(1140px,93%);margin:32px auto}header,nav,.bar{display:flex;align-items:center;gap:14px;flex-wrap:wrap}header,.bar{justify-content:space-between}
+h1{font-size:23px}h1 span{display:inline-grid;place-items:center;width:37px;height:37px;background:#2157c4;color:white;border-radius:12px;margin-right:12px}
+button,input{font:inherit;color:inherit;border:1px solid #cfdaed;background:white;padding:8px 17px;border-radius:12px}button{cursor:pointer}button:hover{border-color:#245ad1}
+#live{background:#2157c4;color:white}input{width:min(100%,320px)}small,footer{color:#5a7091}
+.bar{margin:15px 0 26px}article{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+section{background:white;border-radius:20px;padding:20px 25px;min-width:0;box-shadow:0 5px 22px #1e3c7309}
+section:nth-child(2){background:linear-gradient(140deg,#e8f1ff,white)}
+h2{margin:0;font-size:19px}h3{margin:0;color:#275abd;font-size:15px}
+.list{max-height:61vh;overflow:auto;overflow-wrap:anywhere}details{border-top:1px solid #dce5f4;padding:13px 0}
+summary{cursor:pointer;font-weight:bold}pre{font:inherit;white-space:pre-wrap;color:#324e74}p{color:#476184}footer{margin:22px 0}
+#project{font-weight:500;color:#567195;font-size:17px;margin-left:14px}
+#metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin:14px 0}
+.metric{background:white;padding:14px 22px;border-radius:16px;color:#526988;border:1px solid #e2eaf7}
+.metric b{display:block;font-size:27px;line-height:1.35;color:#194caa;font-variant-numeric:tabular-nums}
+h2{margin-bottom:14px}#status[data-old=true]{color:#94611b}
+@media(max-width:720px){#project{display:block;margin:8px 0 0}section{padding:16px}.bar input{width:100%}article{grid-template-columns:1fr}main{margin:15px auto}}
+</style></head><body>
+<main><header><h1><span>∞</span>星途·永续记忆插件<span id="project" style="display:inline;background:none;width:auto;height:auto"></span></h1><nav>
+<button id="live">刷新快照</button>
+</nav></header>
+<div id="metrics"></div>
+<div class="bar"><small id="status" role="status">正在读取本项目记忆…</small><input type="search" id="q" placeholder="搜索当前项目" aria-label="搜索当前项目" disabled></div>
+<article><section><h3>内存</h3><h2>当前工作</h2><div id="current" class="list"></div></section>
+<section><h3>外存</h3><h2>项目资料与历史</h2><div id="history" class="list"></div></section></article>
+<footer>插件运行时约每 30 秒同步一次，页面自动刷新。关闭客户端后保留最近快照。搜索范围为本页记忆结构，完整记录可用 memory_recall 按编号查阅。</footer></main>
+<script>
+const by=id=>document.getElementById(id)
+let groups=[],last=null,loading=false
+function render(){
+ const expanded=new Map([...document.querySelectorAll('details')].map(d=>[d.firstChild.firstChild.textContent,d.open]))
+ const query=by('q').value.trim().toLocaleLowerCase()
+ for(const id of ['current','history']){
+  const box=by(id)
+  const scroll=box.scrollTop
+  box.replaceChildren()
+  for(const group of groups){
+   if(group.id!==id)continue
+   const lines=(group.lines.length?group.lines:[group.empty||'暂无记录']).filter(line=>group.title.toLocaleLowerCase().includes(query)||line.toLocaleLowerCase().includes(query))
+   if(!lines.length)continue
+   const detail=document.createElement('details'),title=document.createElement('summary'),body=document.createElement('pre')
+   title.textContent=group.title
+   const count=document.createElement("small")
+   count.textContent="  ·  "+group.lines.length
+   title.append(count)
+   body.textContent=lines.join('\n')
+   detail.open=!!query||(expanded.get(group.title)??(box.childElementCount<2))
+   detail.append(title,body)
+   box.append(detail)
+  }
+  box.scrollTop=scroll
+  if(!box.childElementCount){
+   const p=document.createElement('p')
+   p.textContent=query?'没有匹配内容':'简报中暂无此类记录'
+   box.append(p)
+  }
+ }
+}
+function status(message,old=false){
+ by('status').textContent=message
+ by('status').dataset.old=old
+}
+function showMemory(data){
+ by('project').textContent=data.project+' · '+data.client.toUpperCase()
+ const old=Date.now()-data.updated>90000
+ const stamp=new Date(data.updated).toLocaleString('zh-CN',{hour12:false})
+ let message=(old?'历史快照':'最近同步')+' · '+stamp
+ if(data.client==='trae'){
+  message+=' · 已关联 '+(data.sessions||0)+' 个会话 · 回复已结束 '+(data.streams||0)+' 轮 · 收到回复正文 '+(data.captured||0)+' 条'
+  const issue={no_session:'事件缺少会话编号',other_root:'事件项目路径不符',multi_root:'多项目事件未归档'}
+  const stop={empty:'Stop 未携带正文',filtered:'最近回复已按隐私规则隔离',unpaired:'最近 Stop 没有对应的提问或已处理'}
+  if(data.hookStatus&&data.hookStatus!=='ok')message+=' · '+(issue[data.hookStatus]||'采集异常，请查看 Agent Hooks 日志')
+  else if(!data.hookStop)message+=data.hookPrompt?' · 收到提问，等待 Stop':' · 未收到事件，请检查 TRAE 设置 → Hooks → 项目'
+  else if(stop[data.stopResult])message+=' · '+stop[data.stopResult]
+ }
+ status(message,old)
+ if(!last||last.updated!==data.updated){
+  by('metrics').replaceChildren()
+  for(const [key,label] of Object.entries({inputs:'用户输入',answers:'助手回复正文',docs:'有效知识',notes:'记忆备注'})){
+   if(data[key]==null)continue
+   const card=document.createElement('div'),num=document.createElement('b')
+   card.className='metric'
+   num.textContent=data[key].toLocaleString('zh-CN')
+   card.append(label,num)
+   by('metrics').append(card)
+  }
+  if(data.groups){
+   if(!last||JSON.stringify(last.groups)!==JSON.stringify(data.groups)){
+    groups=data.groups
+    by('q').disabled=false
+    render()
+   }
+  }else status('等待新版插件同步结构化数据',true)
+  last=data
+ }
+}
+function refresh(){
+ if(loading)return
+ loading=true
+ const script=document.createElement('script')
+ script.src=(location.pathname.endsWith('/memory/index.html')?'./':'../')+'panel-data.js?v='+Date.now()
+ script.onload=script.onerror=e=>{
+  loading=false
+  script.remove()
+  if(e.type==='error')status(last?'读取失败，保留上次快照 · '+new Date(last.updated).toLocaleString():'未找到快照，请启动星途·永续记忆插件。',true)
+ }
+ document.head.append(script)
+}
+by('live').onclick=refresh
+by('q').oninput=render
+document.onvisibilitychange=()=>{if(!document.hidden)refresh()}
+setInterval(()=>{if(!document.hidden)refresh()},3000)
+refresh()
+</script></body></html>
