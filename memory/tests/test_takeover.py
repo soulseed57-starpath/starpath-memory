@@ -1,4 +1,4 @@
-import sys,sqlite3,tempfile,unittest
+import os,sys,sqlite3,tempfile,unittest
 from pathlib import Path
 from contextlib import closing
 base=Path(__file__).resolve().parents[1]
@@ -65,6 +65,88 @@ class TestAdoption(unittest.TestCase):
         self.file.write_bytes(b'password=example')
         with self.assertRaises(ValueError):t.sync(self.db,self.root,True)
         self.assertEqual(self.file.read_bytes(),b'password=example')
+
+    def bind(self,host):
+        home=self.root/('.'+host)/'memory'
+        home.mkdir(parents=True)
+        key=t.digest(os.path.normcase(str(self.root)).encode())[:20]
+        (home/'.project').write_text(host+':'+key,'utf8')
+        return home
+
+    def test_lost_shared_store(self):
+        codex=self.bind('codex')
+        trae=self.bind('trae')
+        t.sync(trae/'data.db',self.root,True)
+        self.assertNotIn(self.raw,(codex/'manual.dpapi').read_bytes())
+        (trae/'.project').unlink()
+        with closing(sqlite3.connect(self.db)) as c,c:
+            t.schema(c)
+            t.add(c,'docs/map.md','文档',b'map')
+        brief=self.file.read_bytes()
+        self.file.write_bytes(brief+b' edited')
+        with self.assertRaises(ValueError):t.recover_standalone(self.db,self.root)
+        self.assertEqual(self.file.read_bytes(),brief+b' edited')
+        self.file.write_bytes(brief)
+        t.recover_standalone(self.db,self.root)
+        self.assertEqual(self.file.read_bytes(),self.raw)
+        with closing(sqlite3.connect(self.db)) as c:
+            self.assertEqual(t.search(c,item_id=1)['text'],'map')
+
+    def test_rebuild_with_unrelated_first_document(self):
+        self.bind('trae')
+        t.sync(self.db,self.root,True)
+        rebuilt=self.root/'new.db'
+        with closing(sqlite3.connect(rebuilt)) as c,c:
+            t.schema(c)
+            t.add(c,'docs/map.md','文档',b'map')
+        t.sync(rebuilt,self.root,True)
+        with closing(sqlite3.connect(rebuilt)) as c:
+            self.assertEqual(t.checked_manual(c),self.raw)
+            self.assertEqual(t.search(c,archive=True,query='map')['total'],1)
+
+    def test_surviving_original_database(self):
+        self.bind('codex')
+        t.sync(self.db,self.root,True)
+        t.recover_standalone(self.db,self.root)
+        self.assertEqual(self.file.read_bytes(),self.raw)
+        with closing(sqlite3.connect(self.db)) as c:
+            self.assertEqual(t.get(c,'status'),'restored')
+        t.sync(self.db,self.root,True)
+        self.assertTrue(self.file.read_bytes().startswith(t.MARK.encode()))
+
+    def test_corrupt_backup_and_stale_receipt(self):
+        codex=self.bind('codex')
+        dsh=self.bind('dsh')
+        t.sync(self.db,self.root,True)
+        first=self.file.read_bytes()
+        doc=self.root/'docs/change.md'
+        doc.parent.mkdir()
+        doc.write_text('待核对：新版约束','utf8')
+        t.sync(self.db,self.root)
+        current=self.file.read_bytes()
+        self.assertNotEqual(first,current)
+        (codex/'manual.dpapi').write_bytes(b'bad backup')
+        with self.assertRaises(ValueError):t.load_manual(self.root,first)
+        self.assertEqual(t.load_manual(self.root,current),self.raw)
+        (dsh/'manual.dpapi').write_bytes(b'bad backup')
+        with self.assertRaises(ValueError):t.load_manual(self.root,current)
+        self.assertEqual(self.file.read_bytes(),current)
+
+    def test_invalid_live_manual(self):
+        t.sync(self.db,self.root,True)
+        before=self.file.read_bytes()
+        with closing(sqlite3.connect(self.db)) as c,c:
+            c.execute("UPDATE sp_docs SET path='other.md' WHERE id=1")
+        with self.assertRaises(ValueError):t.publish_live(self.db,self.root)
+        self.assertEqual(self.file.read_bytes(),before)
+
+    def test_no_manual_no_read_command(self):
+        self.file.unlink()
+        with closing(sqlite3.connect(self.db)) as c,c:
+            t.schema(c)
+            t.put(c,'codex_runtime','a'*16)
+        t.sync(self.db,self.root,True)
+        self.assertNotIn('--read 1',self.file.read_text('utf8'))
 
     def test_sensitive_lines(self):
         self.assertEqual(t.safe('示例\n<账号> demo\n凭据示例'),

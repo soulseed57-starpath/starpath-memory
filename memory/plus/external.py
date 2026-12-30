@@ -214,7 +214,7 @@ def sync():
             for host in hosts:
                 if host!='trae':project_store.merge_adapter(c,project,host)
             if client=='codex':takeover.put(c,'codex_runtime',base.name)
-            elif not takeover.get(c,'codex_runtime'):
+            elif 'codex' in hosts:
                 import tomllib
                 config=project/'.codex/config.toml'
                 if config.is_file() and config.resolve()==config:
@@ -225,6 +225,7 @@ def sync():
     if not current_runtime():return
     if not managed:
         import briefing,tempfile
+        takeover.recover_standalone(harness.DB,project)
         with closing(sqlite3.connect(harness.DB,timeout=20)) as c,c:
             takeover.schema(c)
             takeover.collect(c,project)

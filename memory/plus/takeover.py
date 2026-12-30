@@ -294,6 +294,7 @@ def work_brief(c,root,source=None):
     return safe('\n'.join(lines))
 
 def render(c,root,brief=None):
+    checked_manual(c)
     info=organize(c,root)
     rows,manual,heads=(info[k] for k in ('rows','manual','heads'))
     constraints,lessons=info['constraints'],info['lessons']
@@ -334,7 +335,7 @@ def render(c,root,brief=None):
     import history_store
     out.insert(3,'此处编号指消息，知识条目编号不可混用。')
     runtime=get(c,'codex_runtime')
-    if re.fullmatch('[0-9a-f]{16}',runtime):
+    if manual and re.fullmatch('[0-9a-f]{16}',runtime):
         out[3:3]=['切换宿主或续接时先用本项目 persistent-memory 的 memory_home 核对最新问答、待办和原手册。若旧会话尚未加载 memory_search，可用同库只读命令核对手册，末两项为知识编号和偏移量，按 next_offset 续读。',f'python -I -X utf8 .codex/memory/{runtime}/external.py codex . --read 1 0','']
         out=[line.replace('工具不可用时暂停涉及约束的修改。','两种方式均无法核实时暂停涉及约束的修改。') for line in out]
     if messages:out[3:3]=[brief if brief is not None else work_brief(c,root),'']
@@ -350,6 +351,67 @@ def replace(file,old,raw):
         if (file.read_bytes() if file.exists() else None)!=old:raise RuntimeError('文件已变化')
         tmp.replace(file)
     finally:tmp.unlink(missing_ok=True)
+
+def checked_manual(c):
+    row=c.execute('SELECT path,kind,active,sha,body FROM sp_docs WHERE id=1').fetchone()
+    if not row or row[:4]!=('AGENTS.md','原始约束',1,get(c,'original')):
+        raise ValueError('原手册编号、类型或校验值不匹配')
+    raw=reveal(row[4]).encode()
+    if digest(raw)!=row[3]:raise ValueError('原手册正文校验失败')
+    return raw
+
+def backup_paths(root):
+    import project_store
+    for host in ('trae','codex','dsh'):
+        home=project_store.bound(root,host)
+        if home:
+            path=home/'manual.dpapi'
+            if path.resolve()!=path or path.is_symlink():raise ValueError('拒绝链接备份')
+            yield path
+
+def read_backup(blob):
+    try:
+        record=json.loads(reveal(blob))
+        if isinstance(record,dict):return record
+    except Exception:
+        pass  # Another bound host may still have an intact copy.
+    return {}
+
+def save_manual(c,root,output):
+    raw=checked_manual(c)
+    record=dict(root=str(root),published=digest(output),sha=digest(raw),text=raw.decode())
+    for path in backup_paths(root):
+        old=path.read_bytes() if path.exists() else None
+        if old and read_backup(old)==record:continue
+        blob=protect(json.dumps(record,ensure_ascii=False))
+        if json.loads(reveal(blob))!=record:raise ValueError('备份回读失败')
+        replace(path,old,blob)
+
+def load_manual(root,brief):
+    # Only an exact publication receipt permits replacing the user's file.
+    for path in backup_paths(root):
+        if not path.is_file():continue
+        record=read_backup(path.read_bytes())
+        if record.get('root')!=str(root) or record.get('published')!=digest(brief):continue
+        raw=record['text'].encode()
+        if record['sha']==digest(raw):return raw
+    raise ValueError('未找到与当前简报匹配的原手册备份，保留现场')
+
+def recover_standalone(db,root):
+    file=root/'AGENTS.md'
+    if file.resolve()!=file or not file.is_file():return
+    brief=file.read_bytes()
+    if not brief.startswith(MARK.encode()):return
+    with closing(sqlite3.connect(db,timeout=20)) as c,c:
+        c.execute('BEGIN IMMEDIATE')
+        if get(c,'status')=='live':
+            if get(c,'root')!=str(root) or get(c,'published')!=digest(brief):
+                raise RuntimeError('入口有外部修改，保留现场')
+            raw=checked_manual(c)
+            put(c,'status','restored')
+        else:
+            raw=load_manual(root,brief)
+        replace(file,brief,raw)
 
 def verify(c,raw):
     pieces=[]
@@ -371,8 +433,10 @@ def publish_live(db,root,source=None):
         if file.resolve()!=file or file.is_symlink():raise ValueError('拒绝链接')
         raw=file.read_bytes()
         if digest(raw)!=get(c,'published'):raise RuntimeError('入口有外部修改，保留现场')
+        checked_manual(c)
         brief=work_brief(c,root)
         output=render(c,root,brief).encode()
+        save_manual(c,root,output)
         if output!=raw:
             put(c,'published',digest(output))
             replace(file,raw,output)
@@ -392,6 +456,8 @@ def sync(db,root,install=False,restore=False):
         if file.resolve()!=file or link.resolve()!=link:raise ValueError('链接目录')
         raw=file.read_bytes() if file.exists() else b''
         disk_raw=raw
+        if not status and raw.startswith(MARK.encode()) and not restore:
+            raw=load_manual(root,raw)
         # On a blank project, another adapter may already have generated a
         # dashboard. Only an exact receipt can identify it as our own output.
         if status in ('','restored') and raw.startswith(b'<!-- persistent-memory:managed -->'):
@@ -402,7 +468,7 @@ def sync(db,root,install=False,restore=False):
             raw=b''
         if not status:
             if restore or raw.startswith(MARK.encode()):raise ValueError('缺少原始库')
-            if (get(c,'codex_joined') or get(c,'dsh_joined')):
+            if disk_raw!=raw or get(c,'codex_joined') or get(c,'dsh_joined'):
                 # A standalone Codex installation indexes documents before takeover.
                 # Reserve #1 for the exact original, retaining other versions.
                 prior=c.execute('SELECT path,sha FROM sp_docs WHERE id=1').fetchone()
@@ -419,8 +485,7 @@ def sync(db,root,install=False,restore=False):
         elif digest(raw) not in (get(c,'published'),get(c,'original')):
             raise RuntimeError('入口有外部修改，保留现场')
         if restore:
-            original=reveal(c.execute('SELECT body FROM sp_docs WHERE id=1').fetchone()[0]).encode()
-            if digest(original)!=get(c,'original'):raise ValueError('恢复校验失败')
+            original=checked_manual(c)
             if not original:original=get(c,'prior_dashboard').encode('utf8')
             if original:replace(file,disk_raw,original)
             elif file.exists():file.unlink()
@@ -440,6 +505,7 @@ def sync(db,root,install=False,restore=False):
         check=search(c,item_id=1)
         if check['sha']!=get(c,'original') or (check['total'] and not check['text']):raise ValueError('入库核验失败')
         output=render(c,root).encode()
+        save_manual(c,root,output)
         if link.exists() and link.read_bytes()!=LINK.encode():raise ValueError('同名规则已存在')
         if not link.exists():
             replace(link,None,LINK.encode())
