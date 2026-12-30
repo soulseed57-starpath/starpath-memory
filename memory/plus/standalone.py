@@ -146,7 +146,8 @@ elif client=='trae':
     old_entry=entry.read_bytes() if entry.exists() else None
     if old_entry is not None and not old_entry.startswith(b'"""Persistent entry point for project-scoped TRAE hook events.'):
         raise SystemExit('同名 Hook 入口已存在，保留原文件。')
-    subprocess.run([cmd,*args,'--import',*sys.argv[2:]],check=True)
+    result=subprocess.run([cmd,*args,'--import',*sys.argv[2:]])
+    if result.returncode:raise SystemExit(result.returncode)
     publish_file(entry,old_entry,(runtime/'trae_hook.py').read_bytes())
     publish_file(version,version.read_bytes() if version.exists() else None,runtime.name.encode('ascii'))
     out=json.dumps(data,ensure_ascii=False,indent=2).encode()
@@ -180,7 +181,9 @@ else:
     launcher='@echo off\nsetlocal\ncd /d "%~dp0..\\.."\nset "MEMORY_DSH_SOURCE=%DSH_HOME%"\nset "DSH_HOME=%CD%\\.dsh"\nif exist "%~dp0cli\\node_modules\\.bin\\dsh.cmd" set "PATH=%~dp0cli\\node_modules\\.bin;%PATH%"\nif exist "%DSH_HOME%\\profiles\\'+profile+'\\package.json" (\n  call dsh '+profile+'\n) else (\n  call dsh web --patch "%DSH_HOME%\\profiles\\'+profile+'\\cordis.patch.yml"\n)\n'
     (home/'start.cmd').write_text(launcher,encoding='ascii')
     print(home/'start.cmd')
-if client!='trae':subprocess.run([cmd,*args,'--import'],check=True)
+if client!='trae':
+    result=subprocess.run([cmd,*args,'--import'])
+    if result.returncode:raise SystemExit(result.returncode)
 if old!=out:
     f.parent.mkdir(parents=True,exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=f.parent,delete=False) as t:t.write(out)

@@ -58,19 +58,25 @@ def archive():
             if not harness.allowed(path):
                 continue
             with path.open("rb") as f:
-                meta = json.loads(f.readline())["payload"]
+                header = harness.rollout_record(f.readline())
+                if not header or header.get("type") != "session_meta" or not header["payload"].get("cwd"):
+                    continue
+                meta = header["payload"]
                 sid = meta.get("id") or path.stem
                 row = c.execute("SELECT cursor FROM sessions WHERE id=?", (sid,)).fetchone()
                 if row and row[0] == stop:
                     continue
                 if row and row[0] < stop:
-                    f.seek(row[0])
+                    harness.resume_at(f, row[0])
                 while f.tell() < stop:
                     pos = f.tell()
                     raw = f.readline()
-                    if not raw.endswith(b"\n"):
-                        raise ValueError("source changed")
-                    event = json.loads(raw)
+                    if not raw.endswith(b"\n") or f.tell() > stop:
+                        f.seek(pos)
+                        break
+                    event = harness.rollout_record(raw)
+                    if not event:
+                        continue
                     pair = visible(event)
                     if pair:
                         role, text = pair
@@ -80,7 +86,7 @@ def archive():
                                      VALUES(?,?,?,?,?,?,?)""",
                                   (sid,pos,stamp,role,phase,"、".join(harness.labels(text)),protect(text)))
                 c.execute("INSERT OR REPLACE INTO sessions VALUES(?,?,?,?)",
-                          (sid,str(Path(meta["cwd"]).resolve()),local,stop))
+                          (sid,str(Path(meta["cwd"]).resolve()),local,f.tell()))
 
         if c.execute("SELECT 1 FROM messages LIMIT 1").fetchone():
             inverted.update(c,protect,reveal)

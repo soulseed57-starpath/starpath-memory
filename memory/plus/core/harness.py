@@ -4,6 +4,27 @@ from datetime import datetime,timezone
 ROOT=Path.cwd()
 SESSIONS=Path(os.environ.get('CODEX_HOME') or Path.home()/'.codex')/'sessions'
 def labels(s):return []
+
+def rollout_record(line):
+    """Ignore damaged JSONL records without losing later events."""
+    try:
+        event = json.loads(line)
+    except (ValueError, RecursionError):
+        return None
+    if isinstance(event, dict) and isinstance(event.get("payload"), dict):
+        return event
+
+def resume_at(f, cursor):
+    """Only reuse byte offsets that still follow a complete line."""
+    if cursor < f.tell():
+        return False
+    start = f.tell()
+    f.seek(cursor - 1)
+    if f.read(1) == b"\n":
+        return True
+    f.seek(start)
+    return False
+
 def message(event):
     v = event.get("payload", {})
     if event.get("type") != "response_item" or v.get("role") != "user":
@@ -27,10 +48,12 @@ def ingest(c, path, root=ROOT):
         first = f.readline()
         if not first.endswith(b"\n"):
             return
-        meta = json.loads(first)
+        meta = rollout_record(first)
+        if not meta:
+            return
         v = meta["payload"]
         name = str(path)
-        if (meta["type"] != "session_meta" or not v.get("cwd")
+        if (meta.get("type") != "session_meta" or not v.get("cwd")
             or v.get("thread_source") not in (None, "user", "agent_created_thread", "voice_chat")
             or isinstance(v.get("source"), dict)):
             if c.execute("SELECT 1 FROM sources WHERE file=?", (name,)).fetchone():
@@ -42,9 +65,7 @@ def ingest(c, path, root=ROOT):
         row = c.execute("SELECT cursor FROM sources WHERE file=?", (name,)).fetchone()
         if not row or not row[0]:
             c.execute("INSERT OR REPLACE INTO scope VALUES(?,?)", (name, local))
-        if row and 0 < row[0] <= path.stat().st_size:
-            f.seek(row[0])
-        else:
+        if not row or not resume_at(f, row[0]):
             c.execute("DELETE FROM turns WHERE file=?", (name,))
             c.execute("DELETE FROM events WHERE file=?", (name,))
         while True:
@@ -52,9 +73,11 @@ def ingest(c, path, root=ROOT):
             line = f.readline()
             if not line.endswith(b"\n"):
                 break
-            event = json.loads(line)
+            event = rollout_record(line)
+            if not event:
+                continue
             kind = event.get("payload", {}).get("type")
-            if event["type"] == "event_msg" and kind in ("task_started", "task_complete", "turn_aborted"):
+            if event.get("type") == "event_msg" and kind in ("task_started", "task_complete", "turn_aborted"):
                 c.execute("INSERT OR REPLACE INTO events VALUES(?,?,?)", (name, pos, kind))
             s = message(event)
             if s:

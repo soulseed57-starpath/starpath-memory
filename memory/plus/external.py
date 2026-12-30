@@ -39,7 +39,9 @@ def ingest_codex(c):
             try:
                 with path.open('rb') as f:line=f.readline()
                 if not line.endswith(b'\n'):continue
-                cwd=json.loads(line).get('payload',{}).get('cwd')
+                header=harness.rollout_record(line)
+                if not header:continue
+                cwd=header['payload'].get('cwd')
             except (OSError,ValueError):continue
             if cwd and Path(cwd).resolve()==project:harness.ingest(c,path,project)
 
