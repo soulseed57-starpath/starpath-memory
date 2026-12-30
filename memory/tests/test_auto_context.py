@@ -35,12 +35,18 @@ def test_auto_context_and_interruption(tmp_path,monkeypatch):
     briefing.refresh(c,str.encode,bytes.decode)
     def view():return briefing.load(c,bytes.decode)['markdown']
     first=view()
-    assert '以前的依据' in first and '异项目备注' not in first and '仅有请求' in first
+    assert '以前的依据' in first and '异项目备注' not in first and '仅有请求' not in first
     assert '疑似纠正' in first and '原答#1' in first
-    msg(4,'commentary','正在读取配置')
-    assert '尚无最终答复' in view()
+    before=c.total_changes
+    msg(4,'commentary','未完成，还差核对网格刷新。\n测试：已通过临时检查')
+    briefing.refresh(c,str.encode,bytes.decode)
+    assert c.total_changes==before+1  # No digest write for a progress event.
+    assert 4 not in {r[0] for r in briefing.read(c,bytes.decode)}
+    assert view()==first
     msg(5,'final_answer','已改读取路径\n验证：仅单测\n阻碍：缺设备\n下一步：联调')
-    assert all(word in view() for word in ('已改读取路径','仅单测','缺设备','联调'))
+    rendered=view()
+    assert all(rendered.count(word)==1 for word in ('已改读取路径','仅单测','缺设备','联调'))
+    assert '临时检查' not in rendered and '还差核对' not in rendered
     assert not association.prepare(c,bytes.decode,tmp_path,'另一个话题',handoff=False)
 
 
@@ -88,7 +94,7 @@ def test_goal_evidence_gate():
     assert not decide('user','取消','不存在的证据')
     assert not decide('final_answer','交办','核验剩余步骤',2)
     assert 1 in decide('user','继续','核验剩余步骤')
-    assert todos.POLICY in briefing.markdown({})
+    assert todos.POLICY not in briefing.markdown({})
     def unresolved(*args,**kwargs):
         return dict(changes=[dict(source=2,action='交办',message=2,quote='把这项检查',plan='这项检查｜执行')])
     assert not todos.judge([(2,'user','把这项检查加到下周交接')],{},[],unresolved)

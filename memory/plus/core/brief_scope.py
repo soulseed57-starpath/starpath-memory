@@ -114,8 +114,10 @@ def project(data, focus=None):
     out['next']=goals
     out['rules']=choose(data.get('rules',[]))
     out['rule_refs']=focus.lines(data.get('rule_refs',[]),LIMIT-len(out['rules']))
+    # Prefer the direct answer with its qualifications over a shorter extract.
+    direct_ids={int(i) for i in re.findall(r'^助手答复 #(\d+) ',data.get('context',''),re.M)}
     for key in ('today','recent','activity'):
-        rows=choose(data.get(key,[]))
+        rows=choose(row for row in data.get(key,[]) if row['id'] not in direct_ids)
         out[key]=[]
         for row in rows:
             if row.get('task') and not focus.score(row['task']):
@@ -127,7 +129,7 @@ def project(data, focus=None):
     direct=[]
     for line in data.get('context','').splitlines():
         # These lines are attached by association.prepare to the current request.
-        if line.startswith(('仅有请求','仅见过程陈述','助手答复 ')) or re.match(r'^#\d+ (验证|测试|阻碍|阻塞|下一步|未完成|风险|待确认)',line):
+        if line.startswith('助手答复 ') or re.match(r'^#\d+ (验证|测试|阻碍|阻塞|下一步|未完成|风险|待确认)',line):
             direct.append(line)
             continue
         if '#' not in line or line.startswith(('目标原话 ','过程陈述 ')):continue

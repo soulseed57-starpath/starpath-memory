@@ -8,7 +8,9 @@ import todos
 import worklog
 import brief_scope
 
-PROJECTION_VERSION = 2
+# Only durable messages affect the digest or invalidate its cache.
+SUMMARY_SCOPE = """s.local=1 AND m.session NOT LIKE 'legacy:%'
+    AND (m.role='user' OR (m.role='assistant' AND m.phase IN ('assistant','final_answer')))"""
 
 def generate(rows,task=None,schema=None):
     model=next((local._ROOT/"models").glob("Nemotron*/*.gguf"))
@@ -51,8 +53,8 @@ def read(c,reveal):
     day=datetime.now().date().isoformat()
     rows=[]
     seen=set()
-    for i,stamp,role,blob in c.execute("""SELECT m.id,m.stamp,m.role,m.body FROM readable_messages m JOIN sessions s ON s.id=m.session
-        WHERE s.local=1 AND m.session NOT LIKE 'legacy:%' AND m.role in ('user','assistant') ORDER BY m.stamp DESC,m.id DESC LIMIT 240"""):
+    for i,stamp,role,blob in c.execute(f"""SELECT m.id,m.stamp,m.role,m.body FROM readable_messages m JOIN sessions s ON s.id=m.session
+        WHERE {SUMMARY_SCOPE} ORDER BY m.stamp DESC,m.id DESC LIMIT 240"""):
         if not stamp:continue
         text=reveal(blob).strip()
         if len(text)<8 or text in seen or re.search(r'(?i)sk-[\w-]{10,}|密码|密钥|bearer |<instructions>|<environment_context>',text):continue
@@ -128,12 +130,13 @@ def markdown(data,focus=None):
         lines.extend(["","> "+data["note_guide"]])
     if data.get("context"):
         lines.extend(["", "### 记忆与会话索引", data["context"]])
-    for k,(title,purpose,how) in data.get("sections",SECTIONS).items():
-        lines+=['### '+title,'<!-- '+purpose+'。'+how+' -->']
-        if k=="next":lines.append("> "+todos.POLICY)
+    for k,(title,_,_) in data.get("sections",SECTIONS).items():
+        cards=[x for x in data.get("persistent",[]) if x["section"]==k]
+        if not (cards or data.get(k) or (k=="rules" and data.get("rule_refs"))):continue
+        lines.append('### '+title)
+        if k=="next" and data.get(k):lines.append("> "+todos.BRIEF_GUIDE)
         if k=="rules":
             for ref in data.get("rule_refs",[]):lines.append("> 约束依据候选，核实原话后判断 · "+ref)
-        cards=[x for x in data.get("persistent",[]) if x["section"]==k]
         for x in cards:
             lines.extend(["", f"#### {x['title']}", f"> M{x['id']} · {x['source']}", "", x["text"], ""])
         if cards and data.get(k):
@@ -149,7 +152,6 @@ def markdown(data,focus=None):
                 lines.extend("> "+line for line in todos.hint_lines(x.get("hints",{})))
                 for note in x.get("references",[]):lines.append("> 参考 · "+note)
                 for step in x.get("steps",[]):lines.append("> - "+re.sub(r'[\[\]#`*_<>]','',step))
-        if not cards and not data.get(k):lines.append('> 暂无相关记录')
     return '\n'.join(lines)
 
 def _dynamic(c,reveal):
@@ -227,8 +229,8 @@ def refine(db,protect,reveal):
 def refresh(c,protect,reveal):
     c.execute("CREATE TABLE IF NOT EXISTS project_digest(id INTEGER PRIMARY KEY,version TEXT,body BLOB)")
     import hashlib
-    latest=c.execute("""SELECT m.id,m.stamp FROM messages m JOIN sessions s ON s.id=m.session
-        WHERE s.local=1 AND m.session NOT LIKE 'legacy:%' ORDER BY m.stamp DESC,m.id DESC LIMIT 1""").fetchone()
+    latest=c.execute(f"""SELECT m.id,m.stamp FROM messages m JOIN sessions s ON s.id=m.session
+        WHERE {SUMMARY_SCOPE} ORDER BY m.stamp DESC,m.id DESC LIMIT 1""").fetchone()
     version=hashlib.sha256((str(tuple(latest or ()))+str(datetime.now().date())+str(SECTIONS)+Path(__file__).read_text('utf8')).encode()).hexdigest()
     if c.execute('SELECT 1 FROM project_digest WHERE version=?',(version,)).fetchone():return
     rows=read(c,reveal)

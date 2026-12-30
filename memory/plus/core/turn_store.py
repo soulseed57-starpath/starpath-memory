@@ -8,6 +8,19 @@ from datetime import datetime, timezone
 from itertools import groupby
 
 
+def final_text(c, reveal, turn):
+    """Summarize the actual final message, keeping the full transcript searchable."""
+    answer = turn["answer"]
+    if not answer.startswith("【第") or "\n【最终回答】" not in answer:
+        return answer
+    row = c.execute("""SELECT body FROM messages WHERE id=? AND role='assistant'
+                       AND phase IN ('assistant','final_answer')""", (turn["sources"][-1],)).fetchone()
+    if not row:
+        return ""
+    final = reveal(row[0])
+    return final if final == answer or answer.endswith("\n【最终回答】" + final) else ""
+
+
 def _schema(c):
     c.execute("""CREATE TABLE IF NOT EXISTS qa_turns(
         id TEXT PRIMARY KEY, session TEXT, seq INTEGER, stamp TEXT, finished TEXT,

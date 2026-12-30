@@ -2,6 +2,7 @@
 import hashlib,json,re,math
 from collections import defaultdict,Counter
 import inverted
+import turn_store
 from ranking import normalize
 
 CORRECTION=re.compile(r"不是.{0,24}是|不对|错了|纠正|理解错|不应该|应该是|改成|不要|忘了吗|我说的是")
@@ -38,7 +39,7 @@ def sync(c,protect,reveal):
                   (i,source,stamp,v,protect(json.dumps(data,ensure_ascii=False))))
     def pair(blob):
         obj=json.loads(reveal(blob))
-        return obj["question"],obj["answer"]
+        return obj["question"],turn_store.final_text(c,reveal,obj)
     for i,m,stamp,_,blob,v,_ in sources(c):
         save(i,m,stamp,v,lambda:pair(blob))
     for m,stamp,blob in c.execute("""SELECT m.id,m.stamp,m.body FROM qa_pending p
@@ -113,7 +114,7 @@ def grams(text):
     return set(re.findall(r'(?=([一-龥]{2}|[a-z0-9_]{3,}))', normalize(text)))
 
 
-def search(c,reveal,project,context,*,mode="answer",exclude=None,limit=6):
+def search(c,reveal,project,context,*,mode="answer",exclude=None,limit=6,current=None):
     """Rank scoped evidence for callers. Results never authorize work."""
     tables={r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     if not context.strip() or not {'sessions','messages'}<=tables:return []
@@ -180,7 +181,7 @@ def search(c,reveal,project,context,*,mode="answer",exclude=None,limit=6):
             result=c.execute("""SELECT id,role,body FROM messages WHERE session=? AND pos>?
                 AND phase IN ('user','assistant','final_answer') ORDER BY pos LIMIT 1""",(ss,pos)).fetchone()
             line=f'疑似纠正（推断，仅该会话） 原答#{prev[0]} {excerpt(reveal(prev[1]),80)} → 用户#{user} {text}'
-            if result and result[1]=='assistant':
+            if result and result[1]=='assistant' and user!=current:
                 line+=f' → 后续答复#{result[0]} {excerpt(reveal(result[2]),80)}'
             best_weight=weight
             best=(min(weight,3),user,line)
@@ -210,8 +211,9 @@ def search(c,reveal,project,context,*,mode="answer",exclude=None,limit=6):
                     matches[item]+=score
             for item,score in matches.most_common(6):
                 source,blob = c.execute('SELECT source,body FROM qa_turns WHERE id=?',(item,)).fetchone()
+                if source==current:continue
                 pair=json.loads(reveal(blob))
-                body=excerpt(pair['answer'].split('【最终回答】')[-1])
+                body=excerpt(turn_store.final_text(c,reveal,pair))
                 if body and score>=0.22 and len(cues & grams(body+' '+pair['question'][:180]))>=min(5,max(2,len(cues)//3)):
                     if not task or re.search('修复|错误|失败|教训|避免|必须|注意|纠正',body):
                         add(score,'历史答复',source,f'历史答复（待核对） 询问#{source} 答#{pair["sources"][-1]} {body}',body)
@@ -242,36 +244,36 @@ def prepare(c, reveal, project, query='', *, handoff=True):
     if not requests and not query:return ''
     context = query or ' '.join(reveal(row[3])[:240] for row in requests[:3])
     try:
-        hits=search(c,reveal,project,context,mode="handoff" if handoff else "answer")
+        hits=search(c,reveal,project,context,mode="handoff" if handoff else "answer",
+                    current=requests[0][0] if handoff and requests else None)
     except Exception:
         hits=[{"text":"历史联想暂不可用，请按来源复核。"}]
-    lines=[x["text"] for x in hits]
+    lines=[]
     if handoff and requests:
-        recalled=lines
-        lines=[]
         i,session,pos,raw,stamp=requests[0]
         if stamp and len(grams(reveal(raw)))<9:
             previous=c.execute("SELECT id,body FROM messages WHERE session=? AND role='user' AND pos<? ORDER BY pos DESC LIMIT 2",(session,pos))
             for k,earlier in previous:
                 lines.append(f'同会话上文 #{k} '+excerpt(reveal(earlier),100))
         lines.append(('目标原话' if stamp else '无时间输入样本，时序未知')+f' #{i} '+excerpt(reveal(raw)))
-        actions=c.execute("""SELECT id,phase,body FROM messages WHERE session=? AND pos>?
-            AND role='assistant' ORDER BY pos DESC LIMIT 5""",(session,pos)).fetchall()
-        if not actions:
-            if 'solo_stream' in tables:
-                import trae_stream
-                events=trae_stream.events(c,i,1)
-            else:events=[]
-            lines.append(trae_stream.label(events[0]) if events else '仅有请求，未见处理结果。')
-        for k,phase,blob in reversed(actions):
+        # A live turn can contain many progress updates. They belong to the
+        # timeline, never to a handoff or a conclusion about completion.
+        reply=c.execute("""SELECT id,body FROM messages WHERE session=? AND pos>?
+            AND role='assistant' AND phase IN ('assistant','final_answer')
+            ORDER BY pos DESC LIMIT 1""",(session,pos)).fetchone()
+        if reply:
+            k,blob=reply
             text=reveal(blob)
-            label='过程陈述' if phase=='commentary' else '助手答复'
-            lines.append(f'{label} #{k} '+excerpt(text))
+            summary=excerpt(text,320)
+            if summary:lines.append(f'助手答复 #{k} '+summary)
+            details=[]
             for line in text.splitlines():
-                if re.match(r'^[#* >-]*(?:验证|测试|阻碍|阻塞|下一步|未完成|风险|待确认)',line) and excerpt(line):
-                    lines.append(f'#{k} '+excerpt(line))
-        if actions and all(row[1]=='commentary' for row in actions):
-            lines.append('仅见过程陈述，尚无最终答复。')
-        lines=recalled+lines[:3]+lines[3:][-5:]
+                if re.match(r'^[#* >-]*(?:验证|测试|阻碍|阻塞|下一步|未完成|风险|待确认)',line):
+                    detail=excerpt(line)
+                    if detail and detail not in summary:details.append(f'#{k} '+detail)
+            lines.extend(details[-4:])
+        elif not stamp:
+            lines.append('仅有请求，未见处理结果。')
+    lines.extend(x["text"] for x in hits)
     if not lines:return ''
-    return '相关记录仅作证据，先核对已有结论、条件变化和未覆盖部分。\n'+'\n'.join(lines)[:1750]
+    return '相关记录仅作证据。\n'+'\n'.join(lines)[:1750]

@@ -8,6 +8,7 @@ import jieba
 import harness
 import inverted
 import organize
+import turn_store
 from ranking import tokens, normalize
 
 ALIASES={
@@ -17,7 +18,7 @@ ALIASES={
     "分页浏览":r"翻页|分页|页码|末页|最后一页|跳页",
     "智能体架构":r"harness|智能体架构|工具调用",
 }
-VERSION="v1"
+VERSION="v2"
 
 
 def topic_names(q,a):
@@ -46,7 +47,7 @@ def sync(c,protect,reveal,excerpt):
         if version==old:
             continue
         data=json.loads(reveal(blob))
-        q,a=data["question"],data["answer"]
+        q,a=data["question"],turn_store.final_text(c,reveal,data)
         card=None
         if brief and session.startswith("screenshot:"):
             row=c.execute("SELECT body FROM readable_messages WHERE id=?",(source,)).fetchone()
@@ -60,7 +61,7 @@ def sync(c,protect,reveal,excerpt):
             title=" · ".join(dict.fromkeys([title]+[w for w,_ in nouns.most_common(2)]))
         info=dict(title=title,summary=summary,topics=names)
         c.execute("INSERT OR REPLACE INTO qa_cards VALUES(?,?,?)",(i,version,protect(json.dumps(info,ensure_ascii=False))))
-        text=normalize(" ".join([q,a,title,summary,*names]))
+        text=normalize(" ".join([q,data["answer"],title,summary,*names]))
         words=set(jieba.cut_for_search(text))|set(re.findall(r"[a-z0-9_]+|[\u3400-\u9fff]",text))
         words.update(re.findall(r"(?=([\u3400-\u9fff]{2}))",text))
         for table,values in (("qa_words",words),("qa_topics",names)):
