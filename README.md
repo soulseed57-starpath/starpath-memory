@@ -1,18 +1,22 @@
-# 星途·永续记忆插件
+# Starpath Memory · 星途·永续记忆插件
 
-**Codex 插件 · TRAE 插件 · DeepSeek Harness 插件（DSH 插件）**
+**在 Codex 里修完一个 bug，换到 TRAE 或 DeepSeek Harness 还能接着做。** 新会话可以查到上次改了什么、哪些测试已经通过、还有哪些待办，并回到原始对话核对细节。
 
-**让新会话接着上次的工作继续。** 星途·永续记忆插件将项目会话、开发规则、文档和待办保存在本地，自动更新项目简报并建立知识库索引。它支持 Codex、TRAE 和 DSH。同一个项目可以在多个 Harness 之间接续，不同项目使用独立的记忆库。
+Starpath Memory gives **OpenAI Codex, TRAE and DeepSeek Harness (DSH)** persistent AI memory across sessions. A local MCP server lets your coding agent search past conversations and project documents. Start a new session in any connected tool and ask “Which tests passed last time, and what still needs checking?”
 
-## 支持的 Harness 与检索关键词
+插件将历史问答、项目文档和待办索引保存在本地 SQLite 数据库中，自动更新受管的 `AGENTS.md` 项目简报。同一项目的多个工具共享长期记忆，不同项目各自独立。
 
-| 安装器选项 | 中文检索词 | 英文检索词 |
+## 选择安装方式 · Choose your integration
+
+| 插件 · Integration | 接入方式 | Setup notes |
 | --- | --- | --- |
-| [Codex](memory/plus/codex/README.md) | OpenAI Codex 插件、Codex 记忆插件 | Codex plugin、Codex memory plugin、`codex-plugin` |
-| [TRAE](memory/plus/TRAE/README.md) | TRAE 插件、TRAE 记忆插件、TRAE MCP 插件 | TRAE plugin、TRAE memory plugin、`trae-plugin`、`trae-mcp` |
-| [DSH](memory/plus/dsh/README.md) | DeepSeek Harness 插件、DSH 记忆插件 | DeepSeek Harness plugin、DSH plugin、`deepseek-harness`、`dsh-plugin` |
+| [Codex 记忆插件 · Codex memory plugin](memory/plus/codex/README.md) | 项目级 MCP 服务，保留自编手册 | Keeps your existing hand-written `AGENTS.md`. |
+| [TRAE 记忆插件 · TRAE memory plugin](memory/plus/TRAE/README.md) | MCP 与 Hooks，归档并接管项目手册 | Archives your original `AGENTS.md` and replaces it with a managed brief. |
+| [DeepSeek Harness 记忆插件 · DSH memory plugin](memory/plus/dsh/README.md) | 项目级 MCP 服务，需 Node.js 和 DSH CLI | Requires Node.js and the DSH CLI. Launch via `.dsh/memory/start.cmd`. |
 
-三个安装选项都属于星途·永续记忆插件（Starpath Memory）。可结合“长期记忆”“知识库索引”“AGENTS.md 自动管理”或 `persistent-memory` 搜索。当前通过项目安装器接入，安装方法见[安装到项目](#安装到项目)。
+[安装到项目](#安装到项目) · [验证接续效果](#如何验证接续效果) · [使用许可](#使用许可)
+
+**Quick start on Windows** — With Python 3.12 (Tcl/Tk included) and uv installed, run `build.cmd` from the repository root, then open `install.cmd`. Select your integration. **Choosing a project folder immediately installs the plugin and imports project sessions.** Reload the project and ask about a previous task. Review the [license](LICENSE) before use.
 
 ## 使用场景与实际效果
 
